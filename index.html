@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulasi WAN Global - Marcel Arthana</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        :root { --accent: #ff9f43; --bg-dark: #0a0a12; }
+        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', sans-serif; background: var(--bg-dark); color: white; display: flex; }
+        #canvas-container { flex-grow: 1; height: 100vh; }
+        
+        #ui-panel {
+            width: 420px; height: 100vh; background: rgba(10, 10, 18, 0.95);
+            padding: 30px; box-shadow: -10px 0 30px rgba(0,0,0,0.8);
+            overflow-y: auto; border-left: 2px solid var(--accent);
+            z-index: 10;
+        }
+
+        .materi-box {
+            background: rgba(255,159,67,0.1); padding: 18px; border-radius: 10px;
+            margin-bottom: 20px; border-left: 4px solid var(--accent);
+        }
+
+        .control-btn {
+            width: 100%; padding: 12px; background: var(--accent); border: none;
+            color: #000; font-weight: bold; border-radius: 6px; cursor: pointer; margin: 8px 0;
+            transition: 0.3s;
+        }
+
+        .control-btn:hover { background: #ffbd7e; transform: scale(1.02); }
+
+        h2 { color: var(--accent); margin-bottom: 20px; }
+        p { line-height: 1.6; color: #d1d1e0; font-size: 0.92rem; }
+
+        #loader {
+            position: fixed; inset: 0; background: #0a0a12; z-index: 1000;
+            display: flex; justify-content: center; align-items: center; flex-direction: column;
+        }
+
+
+
+/* Tombol Audio Melayang */
+#audio-control {
+    position: fixed;
+    top: 20px;
+    right: 440px; /* Di sebelah kiri panel UI agar tidak tertutup */
+    z-index: 1000;
+    background: rgba(255, 159, 67, 0.2);
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    border-radius: 50%;
+    width: 45px;
+    height: 45px;
+    cursor: pointer;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    transition: 0.3s;
+    backdrop-filter: blur(5px);
+}
+
+#audio-control:hover {
+    background: var(--accent);
+    color: #000;
+}
+
+/* Sembunyikan audio player asli */
+audio { display: none; }
+        
+    </style>
+</head>
+<body>
+<button id="audio-control" onclick="toggleAudio()">🔊</button>
+
+<audio id="bgm" loop>
+    <source src="Music1.mp3" type="audio/mpeg">
+</audio>
+<div id="loader">
+    <h2 style="color: #ff9f43;">Menghubungkan Jaringan Global...</h2>
+    <p>Membangun Node WAN & Jalur Satelit</p>
+</div>
+
+<div id="canvas-container"></div>
+
+<aside id="ui-panel">
+    <h2>Simulasi Jaringan WAN</h2>
+    <p>Visualisasi interaktif Wide Area Network yang menghubungkan node geografis yang berjauhan.</p>
+
+    <div class="materi-box">
+        <h3>Skala Geografis</h3>
+        <p>Berbeda dengan LAN, WAN menggunakan infrastruktur publik atau satelit untuk menghubungkan jaringan antar kota atau benua.</p>
+    </div>
+
+    <div class="materi-box">
+        <h3>Transmisi Satelit</h3>
+        <p>Data dikirimkan dari stasiun bumi ke satelit (Uplink) dan didistribusikan kembali ke node lain (Downlink).</p>
+    </div>
+
+
+    <button class="control-btn" onclick="toggleRotation()">Play/Pause Rotasi Bumi</button>
+    <button class="control-btn" onclick="focusSatelit()">Fokus Jalur Satelit</button>
+    <button class="control-btn" onclick="resetView()">Lihat Seluruh Dunia</button>
+</aside>
+
+
+
+<script>
+    let scene, camera, renderer, controls, earth, satGroup, clock;
+    let packets = [];
+    let isRotating = true;
+
+    function init() {
+        scene = new THREE.Scene();
+        clock = new THREE.Clock();
+        
+        camera = new THREE.PerspectiveCamera(50, (window.innerWidth - 420) / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 5, 20);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth - 420, window.innerHeight);
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        // Lighting
+        const light = new THREE.PointLight(0xffffff, 1.5);
+        light.position.set(10, 10, 10);
+        scene.add(light);
+        scene.add(new THREE.AmbientLight(0x333333));
+
+        buildWorld();
+        
+        controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        document.getElementById('loader').style.display = 'none';
+        animate();
+    }
+
+    function buildWorld() {
+        // 1. Bumi (Sphere Prosedural)
+        const earthGeo = new THREE.SphereGeometry(5, 64, 64);
+        const earthMat = new THREE.MeshPhongMaterial({ 
+            color: 0x2233ff, 
+            wireframe: true,
+            emissive: 0x112244 
+        });
+        earth = new THREE.Mesh(earthGeo, earthMat);
+        scene.add(earth);
+
+        // 2. Node Kota (Titik di permukaan Bumi)
+        const nodeGeo = new THREE.BoxGeometry(0.3, 0.3, 0.3);
+        const nodeMat = new THREE.MeshBasicMaterial({ color: 0xff9f43 });
+        
+        const locations = [
+            { lat: 0, lon: 0 }, { lat: 45, lon: 45 }, { lat: -30, lon: 120 },
+            { lat: 60, lon: -100 }, { lat: -20, lon: -60 }
+        ];
+
+        locations.forEach((loc, index) => {
+            const node = new THREE.Mesh(nodeGeo, nodeMat);
+            const pos = calcPos(loc.lat, loc.lon, 5.1);
+            node.position.copy(pos);
+            node.lookAt(0,0,0);
+            earth.add(node);
+            
+            // Create data path to satellite
+            createWANPath(pos, index);
+        });
+
+        // 3. Satelit
+        satGroup = new THREE.Group();
+        const satBody = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.5, 0.5), new THREE.MeshPhongMaterial({color: 0xcccccc}));
+        const wing = new THREE.Mesh(new THREE.PlaneGeometry(3, 0.4), new THREE.MeshBasicMaterial({color: 0x3498db, side: THREE.DoubleSide}));
+        satBody.add(wing);
+        satGroup.add(satBody);
+        satGroup.position.y = 12;
+        scene.add(satGroup);
+    }
+
+    function calcPos(lat, lon, rad) {
+        const phi = (90 - lat) * (Math.PI / 180);
+        const theta = (lon + 180) * (Math.PI / 180);
+        return new THREE.Vector3(
+            -rad * Math.sin(phi) * Math.cos(theta),
+            rad * Math.cos(phi),
+            rad * Math.sin(phi) * Math.sin(theta)
+        );
+    }
+
+    function createWANPath(startPos, id) {
+        const pktGeo = new THREE.SphereGeometry(0.1, 8, 8);
+        const pktMat = new THREE.MeshBasicMaterial({ color: 0xff9f43 });
+        const packet = new THREE.Mesh(pktGeo, pktMat);
+        scene.add(packet);
+        
+        packets.push({
+            mesh: packet,
+            start: startPos,
+            progress: Math.random(),
+            speed: 0.2 + Math.random() * 0.3
+        });
+    }
+
+    function animate() {
+        requestAnimationFrame(animate);
+        const delta = clock.getDelta();
+
+        if(isRotating) earth.rotation.y += 0.002;
+        
+        // Animasi Satelit mengorbit
+        const time = Date.now() * 0.001;
+        satGroup.position.x = Math.cos(time * 0.5) * 12;
+        satGroup.position.z = Math.sin(time * 0.5) * 12;
+        satGroup.lookAt(0,0,0);
+
+        // Animasi Data Packet (Node ke Satelit)
+        packets.forEach(p => {
+            p.progress += delta * p.speed;
+            if(p.progress > 1) p.progress = 0;
+            
+            // Transform start pos to world space because earth rotates
+            const worldStart = p.start.clone().applyMatrix4(earth.matrixWorld);
+            p.mesh.position.lerpVectors(worldStart, satGroup.position, p.progress);
+            p.mesh.scale.setScalar(1 + Math.sin(p.progress * Math.PI) * 2);
+        });
+
+        controls.update();
+        renderer.render(scene, camera);
+    }
+
+    // UI Actions
+    function toggleRotation() { isRotating = !isRotating; }
+    function focusSatelit() {
+        camera.position.set(15, 15, 15);
+        controls.target.copy(satGroup.position);
+    }
+    function resetView() {
+        camera.position.set(0, 5, 20);
+        controls.target.set(0, 0, 0);
+    }
+
+    window.addEventListener('resize', () => {
+        camera.aspect = (window.innerWidth - 420) / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth - 420, window.innerHeight);
+    });
+
+    init();
+
+    const audio = document.getElementById('bgm');
+const audioBtn = document.getElementById('audio-control');
+let isPlaying = false;
+
+function toggleAudio() {
+    if (isPlaying) {
+        audio.pause();
+        audioBtn.innerHTML = "🔇"; // Icon saat mati
+        audioBtn.style.opacity = "0.5";
+    } else {
+        audio.play().catch(e => console.log("Klik layar dulu untuk memulai musik"));
+        audioBtn.innerHTML = "🔊"; // Icon saat nyala
+        audioBtn.style.opacity = "1";
+    }
+    isPlaying = !isPlaying;
+}
+
+// Otomatis putar saat user pertama kali klik di mana saja (solusi blokir browser)
+document.addEventListener('click', () => {
+    if(!isPlaying) {
+        audio.play();
+        isPlaying = true;
+        audioBtn.innerHTML = "🔊";
+    }
+}, { once: true });
+    
+</script>
+</body>
+</html>
