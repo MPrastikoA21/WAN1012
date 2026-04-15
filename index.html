@@ -75,7 +75,7 @@ audio { display: none; }
 <button id="audio-control" onclick="toggleAudio()">🔊</button>
 
 <audio id="bgm" loop>
-    <source src="Music1.mp3" type="audio/mpeg">
+    <source src="music.mp3" type="audio/mpeg">
 </audio>
 <div id="loader">
     <h2 style="color: #ff9f43;">Menghubungkan Jaringan Global...</h2>
@@ -103,7 +103,6 @@ audio { display: none; }
     <button class="control-btn" onclick="focusSatelit()">Fokus Jalur Satelit</button>
     <button class="control-btn" onclick="resetView()">Lihat Seluruh Dunia</button>
 </aside>
-
 
 
 <script>
@@ -137,6 +136,39 @@ audio { display: none; }
         animate();
     }
 
+    // Fungsi untuk membuat Label Teks 3D (Sprite) yang selalu menghadap kamera
+    function createLabel(text, scaleModifier = 1) {
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        context.font = "Bold 24px 'Segoe UI', sans-serif";
+        
+        const textWidth = context.measureText(text).width;
+        canvas.width = textWidth + 40;
+        canvas.height = 40;
+
+        // Background Label (menyesuaikan tema gelap WAN)
+        context.fillStyle = "rgba(10, 10, 18, 0.85)";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Border Label (warna accent oranye WAN)
+        context.strokeStyle = "#ff9f43";
+        context.lineWidth = 4;
+        context.strokeRect(0, 0, canvas.width, canvas.height);
+
+        // Teks Label
+        context.fillStyle = "#ffffff";
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.fillText(text, canvas.width / 2, canvas.height / 2 + 2);
+
+        const texture = new THREE.CanvasTexture(canvas);
+        const spriteMaterial = new THREE.SpriteMaterial({ map: texture });
+        const sprite = new THREE.Sprite(spriteMaterial);
+        
+        sprite.scale.set(canvas.width * 0.03 * scaleModifier, canvas.height * 0.03 * scaleModifier, 1);
+        return sprite;
+    }
+
     function buildWorld() {
         // 1. Bumi (Sphere Prosedural)
         const earthGeo = new THREE.SphereGeometry(5, 64, 64);
@@ -163,6 +195,13 @@ audio { display: none; }
             node.position.copy(pos);
             node.lookAt(0,0,0);
             earth.add(node);
+
+            // --- TAMBAHAN: Label Stasiun Bumi ---
+            // Kita sematkan label sebagai 'child' dari node agar ikut berputar bersama bumi.
+            // Karena node melakukan lookAt(0,0,0) [pusat bumi], sumbu Z negatif (-Z) adalah arah keluar angkasa.
+            const earthStationLabel = createLabel("Stasiun Bumi " + (index + 1), 0.5);
+            earthStationLabel.position.set(0, 0, -1.2); // Melayang menjauhi permukaan
+            node.add(earthStationLabel);
             
             // Create data path to satellite
             createWANPath(pos, index);
@@ -176,6 +215,11 @@ audio { display: none; }
         satGroup.add(satBody);
         satGroup.position.y = 12;
         scene.add(satGroup);
+
+        // --- TAMBAHAN: Label Satelit ---
+        const satelliteLabel = createLabel("Satelit Komunikasi (ISP Global)", 1.2);
+        satelliteLabel.position.set(0, 1.5, 0); // Melayang di atas satelit
+        satGroup.add(satelliteLabel);
     }
 
     function calcPos(lat, lon, rad) {
@@ -249,31 +293,33 @@ audio { display: none; }
     init();
 
     const audio = document.getElementById('bgm');
-const audioBtn = document.getElementById('audio-control');
-let isPlaying = false;
+    const audioBtn = document.getElementById('audio-control');
+    let isPlaying = false;
 
-function toggleAudio() {
-    if (isPlaying) {
-        audio.pause();
-        audioBtn.innerHTML = "🔇"; // Icon saat mati
-        audioBtn.style.opacity = "0.5";
-    } else {
-        audio.play().catch(e => console.log("Klik layar dulu untuk memulai musik"));
-        audioBtn.innerHTML = "🔊"; // Icon saat nyala
-        audioBtn.style.opacity = "1";
+    function toggleAudio() {
+        if (isPlaying) {
+            audio.pause();
+            audioBtn.innerHTML = "🔇"; // Icon saat mati
+            audioBtn.style.opacity = "0.5";
+        } else {
+            audio.play().catch(e => console.log("Klik layar dulu untuk memulai musik"));
+            audioBtn.innerHTML = "🔊"; // Icon saat nyala
+            audioBtn.style.opacity = "1";
+        }
+        isPlaying = !isPlaying;
     }
-    isPlaying = !isPlaying;
-}
 
-// Otomatis putar saat user pertama kali klik di mana saja (solusi blokir browser)
-document.addEventListener('click', () => {
-    if(!isPlaying) {
-        audio.play();
-        isPlaying = true;
-        audioBtn.innerHTML = "🔊";
-    }
-}, { once: true });
+    // Otomatis putar saat user pertama kali klik di mana saja
+    document.addEventListener('click', () => {
+        if(!isPlaying) {
+            audio.play().catch(() => {}); // Catch error to prevent console spam if autoplay is strictly blocked
+            isPlaying = true;
+            audioBtn.innerHTML = "🔊";
+            audioBtn.style.opacity = "1";
+        }
+    }, { once: true });
     
 </script>
+
 </body>
 </html>
